@@ -11,14 +11,14 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannet_fuse")
 
 SCENE_LIST = [
-    # "027cd6ea0f",
-    "09d6e808b4",
+    "027cd6ea0f",
+    # "09d6e808b4",
     # "0a7cc12c0e",
     # "0b031f3119",
     # "0d8ead0038",
     # "116456116b",
     # "17a5e7d36c",
-    "1cefb55d50",
+    # "1cefb55d50",
     # "20871b98f3"
 ]
 
@@ -35,7 +35,7 @@ LEVELS = [1, 2, 3]  # 所有需要跑的 level
 # 显卡设置
 NUM_GPUS = 4
 GPU_IDS = list(range(NUM_GPUS))
-GPU_IDS = [1,4,5,6,7]
+GPU_IDS = [1,3]
 
 # ================================================
 

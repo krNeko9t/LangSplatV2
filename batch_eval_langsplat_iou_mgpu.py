@@ -34,7 +34,7 @@ SCENE_LIST = [
 # 5) 多 GPU 并发设置
 NUM_GPUS = 8
 GPU_IDS = list(range(NUM_GPUS))  # 或者手动指定，如 [4,5,6,7]
-GPU_IDS = [6,7]
+GPU_IDS = [1,3]
 
 # 6) 评估超参（等价于 eval_langsplat_iou.py 参数）
 CKPT_PREFIX_SUFFIX = "_0"  # 默认 ckpt_prefix = f"{scene_id}{CKPT_PREFIX_SUFFIX}"
