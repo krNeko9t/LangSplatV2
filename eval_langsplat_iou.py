@@ -16,6 +16,8 @@ import argparse
 import json
 import logging
 import os
+os.environ['HF_HUB_OFFLINE'] = '1'
+os.environ['HF_HUB_CACHE'] = '/mnt/shared-storage-gpfs2/solution-gpfs02/liaoyuanjun/huggingface_cache'
 import sys
 from pathlib import Path
 from typing import Dict, List, Tuple, Optional
@@ -159,7 +161,11 @@ def load_combined_gaussians_from_3levels(
     # 如果不 restore，combined._xyz 为空 => 点数为0 => 渲染结果为空/异常。
     base_ckpt_path = ckpt_dirs[0] / f"chkpnt{checkpoint_iter}.pth"
     if not base_ckpt_path.exists():
-        raise FileNotFoundError(f"base checkpoint不存在: {base_ckpt_path}")
+        checkpoint_iter = 10000
+        base_ckpt_path = ckpt_dirs[0] / f"chkpnt{checkpoint_iter}.pth"
+        if not base_ckpt_path.exists():
+            raise FileNotFoundError(f"base checkpoint不存在: {base_ckpt_path}")
+        # raise FileNotFoundError(f"base checkpoint不存在: {base_ckpt_path}")
     base_model_params, _ = torch.load(str(base_ckpt_path), map_location="cuda")
     combined.restore(base_model_params, args, mode="test")
 
