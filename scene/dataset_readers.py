@@ -19,9 +19,16 @@ from utils.graphics_utils import getWorld2View2, focal2fov, fov2focal
 import numpy as np
 import json
 from pathlib import Path
-from plyfile import PlyData, PlyElement
+
+# `plyfile` 在某些评估/运行环境中可能缺失；这里提供一个轻量fallback，
+# 仅支持本项目常见的 points3D.ply：binary_little_endian + vertex(x,y,z,nx,ny,nz,red,green,blue)。
+try:
+    from plyfile import PlyData, PlyElement  # type: ignore
+except Exception:  # pragma: no cover
+    PlyData = None
+    PlyElement = None
 from utils.sh_utils import SH2RGB
-from scene.gaussian_model import BasicPointCloud
+from utils.graphics_utils import BasicPointCloud
 
 class CameraInfo(NamedTuple):
     uid: int
@@ -108,15 +115,131 @@ def readColmapCameras(cam_extrinsics, cam_intrinsics, images_folder):
     sys.stdout.write('\n')
     return cam_infos
 
-def fetchPly(path):
-    plydata = PlyData.read(path)
-    vertices = plydata['vertex']
-    positions = np.vstack([vertices['x'], vertices['y'], vertices['z']]).T
-    colors = np.vstack([vertices['red'], vertices['green'], vertices['blue']]).T / 255.0
-    normals = np.vstack([vertices['nx'], vertices['ny'], vertices['nz']]).T
+def _fetch_ply_fallback_binary_le(path: str) -> BasicPointCloud:
+    """
+    轻量PLY读取：binary_little_endian，仅解析 vertex element。
+    支持属性：
+    - float x y z
+    - float nx ny nz (可缺失)
+    - uchar red green blue (可缺失)
+    """
+    import struct
+
+    with open(path, "rb") as f:
+        header_lines = []
+        while True:
+            line = f.readline()
+            if not line:
+                raise ValueError("Invalid PLY: unexpected EOF in header")
+            header_lines.append(line.decode("ascii", errors="replace").strip())
+            if header_lines[-1] == "end_header":
+                break
+
+        if header_lines[0].strip() != "ply":
+            raise ValueError("Invalid PLY: missing 'ply' magic")
+
+        fmt = None
+        vcount = None
+        in_vertex = False
+        props: list[tuple[str, str]] = []
+        for ln in header_lines:
+            if ln.startswith("format "):
+                fmt = ln.split()[1]
+            elif ln.startswith("element vertex"):
+                vcount = int(ln.split()[2])
+                in_vertex = True
+            elif ln.startswith("element ") and not ln.startswith("element vertex"):
+                in_vertex = False
+            elif in_vertex and ln.startswith("property "):
+                parts = ln.split()
+                # property <type> <name>
+                if len(parts) >= 3:
+                    props.append((parts[1], parts[2]))
+
+        if fmt != "binary_little_endian":
+            raise ValueError(f"Unsupported PLY format in fallback: {fmt}")
+        if vcount is None:
+            raise ValueError("Invalid PLY: missing vertex count")
+
+        type_map = {
+            "char": ("b", 1),
+            "uchar": ("B", 1),
+            "short": ("h", 2),
+            "ushort": ("H", 2),
+            "int": ("i", 4),
+            "uint": ("I", 4),
+            "float": ("f", 4),
+            "double": ("d", 8),
+        }
+        fmt_chars = []
+        offsets = {}
+        stride = 0
+        for t, name in props:
+            if t not in type_map:
+                raise ValueError(f"Unsupported PLY property type in fallback: {t}")
+            c, sz = type_map[t]
+            offsets[name] = (stride, t)
+            fmt_chars.append(c)
+            stride += sz
+
+        unpack = struct.Struct("<" + "".join(fmt_chars)).unpack_from
+
+        positions = np.zeros((vcount, 3), dtype=np.float32)
+        normals = np.zeros((vcount, 3), dtype=np.float32)
+        colors = np.zeros((vcount, 3), dtype=np.float32)
+
+        # 读取逐点
+        data = f.read(vcount * stride)
+        if len(data) < vcount * stride:
+            raise ValueError("Invalid PLY: vertex data truncated")
+
+        def _get(idx: int, name: str, default=0.0):
+            if name not in offsets:
+                return default
+            # unpack gives a full tuple; we want property by index in props
+            # To avoid per-prop searching, compute prop index once:
+            return None
+
+        # 建立 name->prop_index
+        name_to_i = {name: i for i, (_t, name) in enumerate(props)}
+
+        for i in range(vcount):
+            row = unpack(data, i * stride)
+            # xyz
+            positions[i, 0] = float(row[name_to_i["x"]]) if "x" in name_to_i else 0.0
+            positions[i, 1] = float(row[name_to_i["y"]]) if "y" in name_to_i else 0.0
+            positions[i, 2] = float(row[name_to_i["z"]]) if "z" in name_to_i else 0.0
+            # normals
+            if "nx" in name_to_i:
+                normals[i, 0] = float(row[name_to_i["nx"]])
+                normals[i, 1] = float(row[name_to_i["ny"]]) if "ny" in name_to_i else 0.0
+                normals[i, 2] = float(row[name_to_i["nz"]]) if "nz" in name_to_i else 0.0
+            # colors
+            if "red" in name_to_i:
+                colors[i, 0] = float(row[name_to_i["red"]]) / 255.0
+                colors[i, 1] = float(row[name_to_i["green"]]) / 255.0 if "green" in name_to_i else 0.0
+                colors[i, 2] = float(row[name_to_i["blue"]]) / 255.0 if "blue" in name_to_i else 0.0
+
     return BasicPointCloud(points=positions, colors=colors, normals=normals)
 
+
+def fetchPly(path):
+    if PlyData is not None:
+        plydata = PlyData.read(path)
+        vertices = plydata['vertex']
+        positions = np.vstack([vertices['x'], vertices['y'], vertices['z']]).T
+        colors = np.vstack([vertices['red'], vertices['green'], vertices['blue']]).T / 255.0
+        normals = np.vstack([vertices['nx'], vertices['ny'], vertices['nz']]).T
+        return BasicPointCloud(points=positions, colors=colors, normals=normals)
+
+    # fallback
+    return _fetch_ply_fallback_binary_le(path)
+
 def storePly(path, xyz, rgb):
+    if PlyElement is None:
+        raise ModuleNotFoundError(
+            "缺少依赖 plyfile，且当前路径需要写入PLY（storePly）。请安装 plyfile 或确保 points3D.ply 已存在。"
+        )
     # Define the dtype for the structured array
     dtype = [('x', 'f4'), ('y', 'f4'), ('z', 'f4'),
             ('nx', 'f4'), ('ny', 'f4'), ('nz', 'f4'),
