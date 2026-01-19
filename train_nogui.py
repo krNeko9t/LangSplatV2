@@ -39,6 +39,7 @@ def select_train_cameras(scene: Scene, args):
     """
     选择用于训练的相机子集，用于过拟合/调试。
     - 优先使用 --train_subset_first_n（>0）
+    - 其次使用 --train_subset_count（>0）
     - 否则若 --train_subset_ratio < 1.0，则随机抽取固定比例（可用 --train_subset_seed 复现）
     - 否则返回全部训练相机
     """
@@ -48,6 +49,7 @@ def select_train_cameras(scene: Scene, args):
         return train_cams_all
 
     first_n = getattr(args, "train_subset_first_n", -1)
+    count = getattr(args, "train_subset_count", -1)
     ratio = getattr(args, "train_subset_ratio", 1.0)
     seed = getattr(args, "train_subset_seed", 0)
 
@@ -55,6 +57,14 @@ def select_train_cameras(scene: Scene, args):
         n = min(int(first_n), n_all)
         subset = train_cams_all[:n]
         print(f"[TrainSubset] using first {n}/{n_all} train cameras")
+        return subset
+
+    if count is not None and int(count) > 0:
+        k = min(int(count), n_all)
+        rng = Random(int(seed))
+        idxs = rng.sample(range(n_all), k=k)
+        subset = [train_cams_all[i] for i in idxs]
+        print(f"[TrainSubset] using random {k}/{n_all} train cameras (count={k}, seed={seed})")
         return subset
 
     if ratio is not None and float(ratio) < 1.0:
@@ -101,6 +111,38 @@ def get_ratio_for_iter(schedule, iteration: int, default_ratio: float):
         else:
             break
     return ratio
+
+def parse_subset_count_schedule(schedule_str: str):
+    """
+    Parse schedule string like: "0:100,5000:200,10000:500"
+    Returns sorted list of (start_iter, count).
+    """
+    if not schedule_str:
+        return None
+    items = []
+    for part in schedule_str.split(","):
+        part = part.strip()
+        if not part:
+            continue
+        if ":" not in part:
+            raise ValueError(f"Invalid count schedule item '{part}', expected 'iter:count'")
+        it_s, count_s = part.split(":", 1)
+        it = int(it_s)
+        count = int(count_s)
+        items.append((it, count))
+    items.sort(key=lambda x: x[0])
+    return items
+
+def get_count_for_iter(schedule, iteration: int, default_count: int):
+    if not schedule:
+        return default_count
+    count = default_count
+    for it, c in schedule:
+        if iteration >= it:
+            count = c
+        else:
+            break
+    return count
 
 def apply_start_ply_transform(gaussians):
     transform = START_PLY_TRANSFORM
@@ -173,8 +215,11 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
     gaussians = GaussianModel(dataset.sh_degree)
     scene = Scene(dataset, gaussians)
     schedule = parse_subset_schedule(getattr(args, "train_subset_schedule", None))
+    count_schedule = parse_subset_count_schedule(getattr(args, "train_subset_count_schedule", None))
     schedule_ratio = get_ratio_for_iter(schedule, 0, getattr(args, "train_subset_ratio", 1.0))
+    schedule_count = get_count_for_iter(count_schedule, 0, getattr(args, "train_subset_count", -1))
     args.train_subset_ratio = schedule_ratio
+    args.train_subset_count = schedule_count
     train_cameras = select_train_cameras(scene, args)
     start_from_ply = False
 
@@ -230,18 +275,22 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
     iter_record = []
     smooth_loss = None
     last_schedule_ratio = schedule_ratio
+    last_schedule_count = schedule_count
     for iteration in range(first_iter, opt.iterations + 1):        
         iter_start.record()
 
         gaussians.update_learning_rate(iteration)
 
-        if schedule:
+        if schedule or count_schedule:
             schedule_ratio = get_ratio_for_iter(schedule, iteration, args.train_subset_ratio)
-            if schedule_ratio != last_schedule_ratio:
+            schedule_count = get_count_for_iter(count_schedule, iteration, args.train_subset_count)
+            if schedule_ratio != last_schedule_ratio or schedule_count != last_schedule_count:
                 args.train_subset_ratio = schedule_ratio
+                args.train_subset_count = schedule_count
                 train_cameras = select_train_cameras(scene, args)
                 viewpoint_stack = None
                 last_schedule_ratio = schedule_ratio
+                last_schedule_count = schedule_count
 
         # Every 1000 its we increase the levels of SH up to a maximum degree
         if iteration % 1000 == 0:
@@ -434,6 +483,12 @@ if __name__ == "__main__":
         help="训练时仅使用训练视角的一个比例子集（<1.0 时生效，如 0.1 表示随机抽取10%）。默认 1.0 表示全部。"
     )
     parser.add_argument(
+        "--train_subset_count",
+        type=int,
+        default=-1,
+        help="训练时仅使用训练视角的固定数量子集（>0 时生效，优先级低于 --train_subset_first_n，高于 --train_subset_ratio）。"
+    )
+    parser.add_argument(
         "--train_subset_first_n",
         type=int,
         default=-1,
@@ -450,6 +505,12 @@ if __name__ == "__main__":
         type=str,
         default=None,
         help="训练视角比例的阶段调度，格式: '0:0.1,5000:0.2,10000:0.5,20000:1.0'。"
+    )
+    parser.add_argument(
+        "--train_subset_count_schedule",
+        type=str,
+        default=None,
+        help="训练视角数量的阶段调度，格式: '0:100,5000:200,10000:500'。"
     )
     args = parser.parse_args(sys.argv[1:])
     args.save_iterations.append(args.iterations)

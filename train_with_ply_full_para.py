@@ -11,19 +11,20 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannet_fuse")
 
 SCENE_LIST = [
-    # "027cd6ea0f",
-    # "09d6e808b4",
-    # "0a7cc12c0e",
+    # "027cd6ea0f" # large,
+    "09d6e808b4", 
+    "0a7cc12c0e",
     "0b031f3119",
-    # "0d8ead0038",
-    # "116456116b",
-    # "17a5e7d36c",
-    # "1cefb55d50",
-    # "20871b98f3"
+    "0d8ead0038",
+    "116456116b",
+    "17a5e7d36c",
+    "1cefb55d50",
+    # "20871b98f3" # large
 ]
 
 SCENE_LIST = [
-    "0a7cc12c0e",
+    "027cd6ea0f",
+    "20871b98f3",
 ]
 
 # 训练参数
@@ -33,9 +34,9 @@ ITERATIONS = 30000
 LEVELS = [1, 2, 3]  # 所有需要跑的 level
 
 # 显卡设置
-NUM_GPUS = 3
+NUM_GPUS = 8
 GPU_IDS = list(range(NUM_GPUS))
-GPU_IDS = [3,4,5]
+GPU_IDS = [1,2,3]
 
 # ================================================
 
@@ -77,9 +78,10 @@ def run_single_task(task_args):
         "--iterations", str(ITERATIONS),
         # "--train_subset_first_n", "1",
         # "--resolution", "512",
-        "--train_subset_schedule", "0:0.1,5000:0.2,10000:0.2,20000:0.5",
-        "--language_feature_lr", "0.0005",
-        "--accum_iter", "8",
+        "--train_subset_schedule", "0:0.02,20000:0.04,30000:0.06,40000:0.08,50000:0.1",
+        # "--train_subset_schedule", "0:0.1,20000:0.2,30000:0.3,40000:0.4,50000:0.5",
+        "--language_feature_lr", "0.0003",
+        "--accum_iter", "12",
         "--topk", "8",
         # "-r", "2"
     ]
