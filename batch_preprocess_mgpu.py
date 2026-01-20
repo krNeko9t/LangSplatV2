@@ -27,10 +27,10 @@ SCENE_LIST = [
 ]
 
 # 设置可用的 GPU 数量 (这里设为 8)
-NUM_GPUS = 8
+NUM_GPUS = 1
 # 如果你想指定具体的卡号，比如只用后4张，可以改成: [4, 5, 6, 7]
 GPU_IDS = list(range(NUM_GPUS)) 
-GPU_IDS = [2]
+# GPU_IDS = [2]
 
 # 失败重试配置
 # - MAX_RETRY: 单个 scene 最多尝试次数（包含第一次）

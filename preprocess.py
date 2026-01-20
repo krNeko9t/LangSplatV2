@@ -4,6 +4,8 @@ os.environ['HF_HUB_CACHE'] = '/mnt/shared-storage-gpfs2/solution-gpfs02/liaoyuan
 import random
 import argparse
 import time
+import tempfile
+import traceback
 from collections import defaultdict
 
 import numpy as np
@@ -180,77 +182,145 @@ class OpenCLIPNetwork(nn.Module):
 
 
 
-def create(image_list, data_list, save_folder):
-    assert image_list is not None, "image_list must be provided to generate features"
-    embed_size=512
-    seg_maps = []
-    total_lengths = []
-    timer = 0
-    img_embeds = torch.zeros((len(image_list), 300, embed_size))
-    seg_maps = torch.zeros((len(image_list), 4, *image_list[0].shape[1:])) 
-    
+def _atomic_npy_save(path: str, arr: np.ndarray) -> None:
+    """原子保存 .npy：先写临时文件再 os.replace，避免异常中断留下半截文件。"""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    fd, tmp_path = tempfile.mkstemp(prefix=".tmp_", suffix=".npy", dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            np.save(f, arr)
+        os.replace(tmp_path, path)
+    finally:
+        # 若中途抛异常，清理临时文件
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
+def sava_numpy(save_path, data):
+    """兼容旧接口：save_path 不含后缀，内部写 <save_path>_{s,f}.npy。"""
+    save_path_s = save_path + '_s.npy'
+    save_path_f = save_path + '_f.npy'
+    _atomic_npy_save(save_path_s, data['seg_maps'].numpy())
+    _atomic_npy_save(save_path_f, data['feature'].numpy())
+
+
+def create_one(img_chw: torch.Tensor, data_path: str, save_folder: str) -> None:
+    """单张 view 计算并立即保存，避免堆内存；异常也最多影响当前 view。"""
+    img_embed, seg_map = _embed_clip_sam_tiles(img_chw.unsqueeze(0), sam_encoder)
+
+    modes = [m for m in ['default', 's', 'm', 'l'] if m in img_embed]
+    lengths = [int(img_embed[m].shape[0]) for m in modes]
+    total_length = int(sum(lengths))
+
+    feature = torch.cat([img_embed[m] for m in modes], dim=0)  # CPU, fp16
+    assert int(feature.shape[0]) == total_length
+
+    seg_map_tensor = []
+    lengths_cumsum = lengths.copy()
+    for j in range(1, len(lengths_cumsum)):
+        lengths_cumsum[j] += lengths_cumsum[j - 1]
+
+    for j, mode in enumerate(modes):
+        v = seg_map[mode]  # numpy int32, -1 表示背景
+        if j == 0:
+            seg_map_tensor.append(torch.from_numpy(v))
+            continue
+        if v.max() != -1:
+            assert v.max() == lengths[j] - 1, f"{mode}, {v.max()}, {lengths[j]-1}"
+            v = v.copy()
+            v[v != -1] += lengths_cumsum[j - 1]
+        seg_map_tensor.append(torch.from_numpy(v))
+
+    seg_maps = torch.stack(seg_map_tensor, dim=0)  # (<=4, H, W)
+    # 保持与旧格式一致：4 个层级，不存在的填 -1
+    if seg_maps.shape[0] < 4:
+        pad = torch.full((4 - seg_maps.shape[0],) + seg_maps.shape[1:], -1, dtype=seg_maps.dtype)
+        seg_maps = torch.cat([seg_maps, pad], dim=0)
+
+    save_path = os.path.join(save_folder, data_path.split('.')[0])
+    assert total_length == int(seg_maps.max() + 1)
+    sava_numpy(save_path, {'feature': feature, 'seg_maps': seg_maps})
+
+def create_from_dataset(
+    data_list,
+    img_folder: str,
+    save_folder: str,
+    *,
+    resolution: int,
+    overwrite: bool = False,
+    continue_on_error: bool = False,
+) -> None:
+    """逐 view 读取 -> 计算 -> 立即保存；支持跳过已有结果，避免大内存。"""
     profiler.start("模型移动到GPU")
     mask_generator.predictor.model.to('cuda')
     profiler.end()
 
-    for i, img in tqdm(enumerate(image_list), desc="Embedding images", leave=False):
-        timer += 1
+    WARNED = False
+    skipped = 0
+    processed = 0
+    failed = 0
 
-        img_embed, seg_map = _embed_clip_sam_tiles(img.unsqueeze(0), sam_encoder)
+    for data_path in tqdm(data_list, desc="Embedding images", leave=False):
+        stem = data_path.split('.')[0]
+        out_s = os.path.join(save_folder, stem + '_s.npy')
+        out_f = os.path.join(save_folder, stem + '_f.npy')
+        if (not overwrite) and os.path.exists(out_s) and os.path.exists(out_f):
+            skipped += 1
+            continue
 
-        lengths = [len(v) for k, v in img_embed.items()]
-        total_length = sum(lengths)
-        total_lengths.append(total_length)
-        
-        if total_length > img_embeds.shape[1]:
-            pad = total_length - img_embeds.shape[1]
-            img_embeds = torch.cat([
-                img_embeds,
-                torch.zeros((len(image_list), pad, embed_size))
-            ], dim=1)
-
-        img_embed = torch.cat([v for k, v in img_embed.items()], dim=0)
-        assert img_embed.shape[0] == total_length
-        img_embeds[i, :total_length] = img_embed
-        
-        seg_map_tensor = []
-        lengths_cumsum = lengths.copy()
-        for j in range(1, len(lengths)):
-            lengths_cumsum[j] += lengths_cumsum[j-1]
-        for j, (k, v) in enumerate(seg_map.items()):
-            if j == 0:
-                seg_map_tensor.append(torch.from_numpy(v))
+        image_path = os.path.join(img_folder, data_path)
+        image = cv2.imread(image_path)
+        if image is None:
+            msg = f"[错误] 读取失败：{image_path}"
+            if continue_on_error:
+                print(msg)
+                failed += 1
                 continue
-            assert v.max() == lengths[j] - 1, f"{j}, {v.max()}, {lengths[j]-1}"
-            v[v != -1] += lengths_cumsum[j-1]
-            seg_map_tensor.append(torch.from_numpy(v))
-        seg_map = torch.stack(seg_map_tensor, dim=0)
-        seg_maps[i] = seg_map
-        # profiler.print_summary()
+            raise RuntimeError(msg)
+
+        orig_w, orig_h = image.shape[1], image.shape[0]
+        if resolution == -1:
+            if orig_h > 1080:
+                if not WARNED:
+                    print("[ INFO ] Encountered quite large input images (>1080P), rescaling to 1080P.\n "
+                          "If this is not desired, please explicitly specify '--resolution/-r' as 1")
+                    WARNED = True
+                global_down = orig_h / 1080
+            else:
+                global_down = 1
+        else:
+            global_down = orig_w / resolution
+
+        scale = float(global_down)
+        new_resolution = (int(orig_w / scale), int(orig_h / scale))
+        image = cv2.resize(image, new_resolution)
+
+        img = torch.from_numpy(image).permute(2, 0, 1)  # CHW, uint8, CPU
+        try:
+            create_one(img, data_path, save_folder)
+            processed += 1
+        except Exception as e:
+            failed += 1
+            if continue_on_error:
+                print(f"[错误] 处理失败：{data_path}，原因：{repr(e)}")
+                traceback.print_exc()
+                continue
+            raise
 
     profiler.start("模型移动到CPU")
     mask_generator.predictor.model.to('cpu')
     profiler.end()
-    
-    profiler.start("保存文件")
-    for i in range(img_embeds.shape[0]):
-        save_path = os.path.join(save_folder, data_list[i].split('.')[0])
-        assert total_lengths[i] == int(seg_maps[i].max() + 1)
-        curr = {
-            'feature': img_embeds[i, :total_lengths[i]],
-            'seg_maps': seg_maps[i]
-        }
-        sava_numpy(save_path, curr)
-    profiler.end()
-    
-    # 打印性能分析摘要
-    profiler.print_summary()
 
-def sava_numpy(save_path, data):
-    save_path_s = save_path + '_s.npy'
-    save_path_f = save_path + '_f.npy'
-    np.save(save_path_s, data['seg_maps'].numpy())
-    np.save(save_path_f, data['feature'].numpy())
+    if skipped > 0:
+        print(f"[跳过] 已有结果：{skipped} 个（使用 --overwrite 可强制重算）")
+    if failed > 0:
+        print(f"[警告] 失败：{failed} 个（可用 --continue_on_error 跳过失败项继续跑）")
+    print(f"[完成] 新处理：{processed} 个，跳过：{skipped} 个，失败：{failed} 个")
+
+    profiler.print_summary()
 
 def _embed_clip_sam_tiles(image, sam_encoder):
     aug_imgs = torch.cat([image])
@@ -515,6 +585,10 @@ if __name__ == '__main__':
                         help='SDP kernel选择：auto=不强制；其余为强制指定 (默认: auto)')
     parser.add_argument('--max_images', type=int, default=-1,
                         help='仅处理前N张图用于测速/调参，-1为全部 (默认: -1)')
+    parser.add_argument('--overwrite', action='store_true',
+                        help='若指定则不做结果存在检查，强制重新生成 (默认: False)')
+    parser.add_argument('--continue_on_error', action='store_true',
+                        help='若指定则单个view失败时跳过并继续处理其余view (默认: False)')
     args = parser.parse_args()
     torch.set_default_dtype(torch.float32)
 
@@ -530,6 +604,10 @@ if __name__ == '__main__':
     data_list.sort()
     if args.max_images is not None and args.max_images > 0:
         data_list = data_list[: args.max_images]
+
+    # 输出目录（用于“已有结果则跳过”检查）
+    save_folder = os.path.join(dataset_path, 'language_features')
+    os.makedirs(save_folder, exist_ok=True)
 
     model = OpenCLIPNetwork(OpenCLIPNetworkConfig)
     sam = sam_model_registry["vit_h"](checkpoint=sam_ckpt_path).to('cuda')
@@ -565,34 +643,11 @@ if __name__ == '__main__':
     else:
         mask_generator.predictor.autocast_dtype = None
 
-    img_list = []
-    WARNED = False
-    for data_path in data_list:
-        image_path = os.path.join(img_folder, data_path)
-        image = cv2.imread(image_path)
-
-        orig_w, orig_h = image.shape[1], image.shape[0]
-        if args.resolution == -1:
-            if orig_h > 1080:
-                if not WARNED:
-                    print("[ INFO ] Encountered quite large input images (>1080P), rescaling to 1080P.\n "
-                        "If this is not desired, please explicitly specify '--resolution/-r' as 1")
-                    WARNED = True
-                global_down = orig_h / 1080
-            else:
-                global_down = 1
-        else:
-            global_down = orig_w / args.resolution
-            
-        scale = float(global_down)
-        resolution = (int( orig_w  / scale), int(orig_h / scale))
-        
-        image = cv2.resize(image, resolution)
-        image = torch.from_numpy(image)
-        img_list.append(image)
-    images = [img_list[i].permute(2, 0, 1)[None, ...] for i in range(len(img_list))]
-    imgs = torch.cat(images)
-
-    save_folder = os.path.join(dataset_path, 'language_features')
-    os.makedirs(save_folder, exist_ok=True)
-    create(imgs, data_list, save_folder)
+    create_from_dataset(
+        data_list,
+        img_folder,
+        save_folder,
+        resolution=args.resolution,
+        overwrite=args.overwrite,
+        continue_on_error=args.continue_on_error,
+    )
