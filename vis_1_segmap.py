@@ -87,13 +87,14 @@ def main():
     ap.add_argument(
         "--dataset_path",
         type=str,
-        default="/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannet_fuse/0b031f3119",
+        # default="/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannet_fuse/0b031f3119",
+        default="/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/dl3dv_merge/c07ac2cdc0dddc8fe07c42258725ca0a5b486dcaccaef4fcbe8f5311cdee46fc",
         help="你的数据集根目录（包含 images/ 和 language_features）",
     )
     ap.add_argument(
         "--out_dir",
         type=str,
-        default="./segmaps_viz",
+        default="./segmaps_viz2",
         help="输出目录，默认: dataset_path/segmaps_viz",
     )
     ap.add_argument(

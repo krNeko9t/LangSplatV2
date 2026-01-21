@@ -21,8 +21,17 @@ def l1_loss(network_output, gt):
 def l2_loss(network_output, gt):
     return ((network_output - gt) ** 2).mean()
 
-def cos_loss(network_output, gt):
+def cos_loss_old(network_output, gt):
     return 1 - F.cosine_similarity(network_output, gt, dim=0).mean()
+
+def cos_loss(network_output, gt):
+    x = network_output.float()
+    y = gt.float()
+    # 显式 eps，避免 0 向量导致 0/0
+    cos = F.cosine_similarity(x, y, dim=0, eps=1e-6)
+    # 兜底：把极少数 NaN/Inf 的像素相似度当成 0（相当于 loss=1 的中性惩罚）
+    cos = torch.nan_to_num(cos, nan=0.0, posinf=0.0, neginf=0.0)
+    return 1 - cos.mean()
 
 def mse_loss(network_output, gt):
     mse_loss = nn.MSELoss()

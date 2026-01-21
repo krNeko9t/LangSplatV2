@@ -35,6 +35,7 @@ import matplotlib.pyplot as plt
 # 每个元素的绝对值表示使用的轴（1=x,2=y,3=z），符号表示是否翻转
 START_PLY_TRANSFORM = [2, 1, -3]
 START_PLY_TRANSFORM = [2,1,-3]
+START_PLY_TRANSFORM = [1,2,3]
 
 def select_train_cameras(scene: Scene, args):
     """

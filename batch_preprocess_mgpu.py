@@ -20,17 +20,28 @@ SCENE_LIST = [
     "17a5e7d36c",
     "1cefb55d50",
     "20871b98f3"
-]
-
-SCENE_LIST = [
     "924b364b9f",
 ]
 
+DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/dl3dv_merge")
+
+SCENE_LIST = [
+    "0bfab69b5b2b692d066b4435f2f6406357772aa53a3e17c3e0b8598083848a7a",
+    "2d52e65f703cf307013273ffeea79b76db153d665294becb16f00477aac05a88",
+    "5b1e56386e263f2324365d2c623d6b746280aa4f5a6257bb0ba66e5dff135c8a",     
+    "7ae35f524e63aa86d1985f1c59dfd7a29cbd6069770ee26506ac26705917d9ea",
+    "7ed574ca0081fa9a8c879a4b360ec7b274b3a9d248c1a6e66bd1e1d1c47bea4b",
+    "7f5f6eac88ce535147bb9a7740635901929af1b08fbf0dd1adf28bf8aeee380a",
+    "b3d3847b167ee770b105de4388108a1b8f3bfaa430d4d6ff0ba910d271d8a487",
+    "c07ac2cdc0dddc8fe07c42258725ca0a5b486dcaccaef4fcbe8f5311cdee46fc",
+    "cd6c19a00fe93297c128769f81f7778f8c2b7a6ca7d1ca780b3f83803cdc2082",
+]
+
 # 设置可用的 GPU 数量 (这里设为 8)
-NUM_GPUS = 1
+NUM_GPUS = 8
 # 如果你想指定具体的卡号，比如只用后4张，可以改成: [4, 5, 6, 7]
 GPU_IDS = list(range(NUM_GPUS)) 
-# GPU_IDS = [2]
+GPU_IDS = [1,2,3]
 
 # 失败重试配置
 # - MAX_RETRY: 单个 scene 最多尝试次数（包含第一次）

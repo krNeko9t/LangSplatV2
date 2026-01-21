@@ -71,8 +71,10 @@ class ResidualVectorQuantizationWithClustering(nn.Module):
         """
         Given data and quantization centers, return the quantized data.
         """
-        data_tensor = torch.tensor(data, device=self.device)
-        centers_tensor = torch.tensor(centers, device=self.device)
+        # data_tensor = torch.tensor(data, device=self.device)
+        # centers_tensor = torch.tensor(centers, device=self.device)
+        data_tensor = torch.as_tensor(data, device=self.device, dtype=torch.float32)
+        centers_tensor = torch.as_tensor(centers, device=self.device, dtype=data_tensor.dtype)
         # Calculate distances and find nearest centers
         distances = torch.cdist(data_tensor, centers_tensor, p=2)
         indices = distances.argmin(dim=1)

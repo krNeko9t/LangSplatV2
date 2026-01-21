@@ -22,15 +22,31 @@ SCENE_LIST = [
     # "20871b98f3" # large
 ]
 
+DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/dl3dv_merge")
+
 SCENE_LIST = [
-    "027cd6ea0f",
-    "20871b98f3",
+    "0bfab69b5b2b692d066b4435f2f6406357772aa53a3e17c3e0b8598083848a7a",
+    "2d52e65f703cf307013273ffeea79b76db153d665294becb16f00477aac05a88",
+    "5b1e56386e263f2324365d2c623d6b746280aa4f5a6257bb0ba66e5dff135c8a",     
+    "7ae35f524e63aa86d1985f1c59dfd7a29cbd6069770ee26506ac26705917d9ea",
+    "7ed574ca0081fa9a8c879a4b360ec7b274b3a9d248c1a6e66bd1e1d1c47bea4b",
+    "7f5f6eac88ce535147bb9a7740635901929af1b08fbf0dd1adf28bf8aeee380a",
+    "b3d3847b167ee770b105de4388108a1b8f3bfaa430d4d6ff0ba910d271d8a487",
+    "c07ac2cdc0dddc8fe07c42258725ca0a5b486dcaccaef4fcbe8f5311cdee46fc",
+    "cd6c19a00fe93297c128769f81f7778f8c2b7a6ca7d1ca780b3f83803cdc2082",
+]
+
+SCENE_LIST = [
+    "0bfab69b5b2b692d066b4435f2f6406357772aa53a3e17c3e0b8598083848a7a",
+    "2d52e65f703cf307013273ffeea79b76db153d665294becb16f00477aac05a88",
+    "5b1e56386e263f2324365d2c623d6b746280aa4f5a6257bb0ba66e5dff135c8a",     
+    "7ae35f524e63aa86d1985f1c59dfd7a29cbd6069770ee26506ac26705917d9ea",
 ]
 
 # 训练参数
 INDEX = 0
 TOPK = 4
-ITERATIONS = 30000
+ITERATIONS = 10000
 LEVELS = [1, 2, 3]  # 所有需要跑的 level
 
 # 显卡设置
@@ -51,12 +67,20 @@ def run_single_task(task_args):
     
     # 构造路径
     scene_path = DATA_ROOT / scene_name
-    start_ply_path = scene_path / "output" / scene_name / "point_cloud" / "iteration_30000" / "point_cloud.ply"
+    start_ply_path = scene_path / "output" / scene_name / "point_cloud" / "iteration_30000" / "point_cloud.ply" # scannet_fuse
+
+    if not start_ply_path.exists():
+        start_ply_path = scene_path / "point_cloud" / "iteration_30000" / "point_cloud.ply"
+        if not start_ply_path.exists():
+            print(f"[GPU {gpu_id}] [跳过] {task_id} 找不到 ply 文件：{start_ply_path}")
+            return
     
     # 注意：如果多个 Level 同时往同一个文件夹写 checkpoint/log，可能会有冲突。
     # 如果你的代码内部没有处理子文件夹，建议在这里把 output_dir 区分开，比如加后缀
     # output_model_dir = Path(f"output_pgsr/{scene_name}_{INDEX}_L{level}") 
-    output_model_dir = Path(f"output_pgsr_optimized/{scene_name}_{INDEX}")
+    output_root = Path("output_pgsr_optimized")
+    output_root = Path("output_dl3dv")
+    output_model_dir = output_root / f"{scene_name}_{INDEX}"
 
     # 设置环境变量
     env = os.environ.copy()
@@ -78,15 +102,16 @@ def run_single_task(task_args):
         "--iterations", str(ITERATIONS),
         # "--train_subset_first_n", "1",
         # "--resolution", "512",
-        "--train_subset_schedule", "0:0.02,20000:0.04,30000:0.06,40000:0.08,50000:0.1",
+        # "--train_subset_schedule", "0:0.02,20000:0.04,30000:0.06,40000:0.08,50000:0.1",
+        "--train_subset_count_schedule", "0:100,5000:200,10000:1000,40000:400,50000:500",
         # "--train_subset_schedule", "0:0.1,20000:0.2,30000:0.3,40000:0.4,50000:0.5",
-        "--language_feature_lr", "0.0003",
-        "--accum_iter", "12",
-        "--topk", "8",
+        # "--language_feature_lr", "0.0003",
+        # "--accum_iter", "12",
+        # "--topk", "8",
         # "-r", "2"
     ]
 
-    start_checkpoint_path = Path(f"output_pgsr_optimized/{scene_name}_{INDEX}_{level}") / "chkpnt10000.pth"
+    start_checkpoint_path = output_root / f"{scene_name}_{INDEX}_{level}" / "chkpnt10000.pth"
     print(f"[GPU {gpu_id}] [检查点文件] {start_checkpoint_path}")
     if start_checkpoint_path.exists():
         print(f"[GPU {gpu_id}] [使用] {task_id} 检查点文件")

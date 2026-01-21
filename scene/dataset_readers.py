@@ -13,6 +13,7 @@ import os
 import sys
 from PIL import Image
 from typing import NamedTuple
+from tqdm import tqdm
 from scene.colmap_loader import read_extrinsics_text, read_intrinsics_text, qvec2rotmat, \
     read_extrinsics_binary, read_intrinsics_binary, read_points3D_binary, read_points3D_text
 from utils.graphics_utils import getWorld2View2, focal2fov, fov2focal
@@ -265,7 +266,132 @@ def readNerfSyntheticInfo(path, white_background, eval, extension=".png"):
                            ply_path=ply_path)
     return scene_info
 
+
+def readDL3DVCameras(path: str, images_folder: str = "images", cam_folder: str = "dense/cam"):
+    """
+    Read cameras from DL3DV format.
+
+    Expected structure (relative to `path`):
+    - dense/cam/*.npz : per-frame intrinsics + pose
+        - keys: 'intrinsic' (3x3) and 'pose' (4x4, camera-to-world) are expected
+          (fallback: 'intrinsics' for K)
+    - images_folder/*.png|*.jpg : per-frame RGB, same stem as npz filename
+      (we typically symlink `images` -> `dense/rgb` to match existing pipeline)
+    """
+    cam_infos = []
+
+    cam_dir = os.path.join(path, cam_folder)
+    img_dir = os.path.join(path, images_folder)
+
+    if not os.path.isdir(cam_dir):
+        raise FileNotFoundError(f"DL3DV cam directory not found: {cam_dir}")
+    if not os.path.isdir(img_dir):
+        raise FileNotFoundError(f"DL3DV image directory not found: {img_dir}")
+
+    cam_files = sorted([f for f in os.listdir(cam_dir) if f.endswith(".npz")])
+
+    for idx, cam_file in tqdm(list(enumerate(cam_files)), total=len(cam_files), desc="Reading DL3DV cameras"):
+        stem = cam_file[:-4]  # e.g. frame_00001
+        cam_file_path = os.path.join(cam_dir, cam_file)
+
+        # Find corresponding image
+        image_path = os.path.join(img_dir, stem + ".png")
+        if not os.path.exists(image_path):
+            image_path = os.path.join(img_dir, stem + ".jpg")
+        if not os.path.exists(image_path):
+            print(f"[DL3DV] Warning: image not found for {cam_file}, skipping")
+            continue
+
+        cam_data = np.load(cam_file_path)
+
+        # Intrinsics
+        if "intrinsic" in cam_data:
+            K = cam_data["intrinsic"]
+        elif "intrinsics" in cam_data:
+            K = cam_data["intrinsics"]
+        else:
+            raise ValueError(f"No intrinsics found in {cam_file_path}. Available keys: {list(cam_data.keys())}")
+
+        fx = float(K[0, 0])
+        fy = float(K[1, 1])
+
+        # Image (load into memory, close file handle)
+        with Image.open(image_path) as im:
+            image = im.convert("RGB")
+        width, height = image.size
+
+        FovX = focal2fov(fx, width)
+        FovY = focal2fov(fy, height)
+
+        # Extrinsics: pose is camera-to-world (C2W)
+        if "pose" not in cam_data:
+            raise ValueError(f"No pose found in {cam_file_path}. Available keys: {list(cam_data.keys())}")
+        c2w = cam_data["pose"]
+        if c2w.shape == (3, 4):
+            c2w = np.vstack([c2w, np.array([0, 0, 0, 1.0], dtype=c2w.dtype)])
+
+        w2c = np.linalg.inv(c2w)
+        # R should be transposed for the format expected by this repo
+        R = np.transpose(w2c[:3, :3])
+        T = w2c[:3, 3]
+
+        cam_infos.append(CameraInfo(
+            uid=idx,
+            R=R,
+            T=T,
+            FovY=FovY,
+            FovX=FovX,
+            image=image,
+            image_path=image_path,
+            image_name=stem,
+            width=width,
+            height=height,
+        ))
+
+    return cam_infos
+
+
+def readDL3DVSceneInfo(path: str, images: str, eval: bool, llffhold: int = 8):
+    """
+    Build SceneInfo for DL3DV scenes.
+
+    - Cameras from dense/cam + <images> folder (usually `images` symlinked to dense/rgb)
+    - Point cloud from:
+        1) <path>/points3d.ply (preferred, often exists in dl3dv_merge)
+        2) <path>/dense/pointcloud_da3.ply (fallback)
+    """
+    cam_infos = readDL3DVCameras(path, images_folder=("images" if images is None else images), cam_folder="dense/cam")
+    cam_infos = sorted(cam_infos.copy(), key=lambda x: x.image_name)
+
+    if eval:
+        train_cam_infos = [c for idx, c in enumerate(cam_infos) if idx % llffhold != 0]
+        test_cam_infos = [c for idx, c in enumerate(cam_infos) if idx % llffhold == 0]
+    else:
+        train_cam_infos = cam_infos
+        test_cam_infos = []
+
+    nerf_normalization = getNerfppNorm(train_cam_infos)
+
+    ply_path = os.path.join(path, "points3d.ply")
+    if not os.path.exists(ply_path):
+        alt = os.path.join(path, "dense", "pointcloud_da3.ply")
+        if os.path.exists(alt):
+            ply_path = alt
+        else:
+            raise FileNotFoundError(f"DL3DV point cloud not found: {ply_path} (or {alt})")
+
+    pcd = fetchPly(ply_path)
+
+    return SceneInfo(
+        point_cloud=pcd,
+        train_cameras=train_cam_infos,
+        test_cameras=test_cam_infos,
+        nerf_normalization=nerf_normalization,
+        ply_path=ply_path,
+    )
+
 sceneLoadTypeCallbacks = {
     "Colmap": readColmapSceneInfo,
-    "Blender" : readNerfSyntheticInfo
+    "Blender" : readNerfSyntheticInfo,
+    "DL3DV": readDL3DVSceneInfo,
 }

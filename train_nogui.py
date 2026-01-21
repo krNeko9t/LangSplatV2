@@ -34,6 +34,7 @@ import matplotlib.pyplot as plt
 # 每个元素的绝对值表示使用的轴（1=x,2=y,3=z），符号表示是否翻转
 START_PLY_TRANSFORM = [2, 1, -3]
 START_PLY_TRANSFORM = [2,1,-3]
+START_PLY_TRANSFORM = [1,2,3]
 
 def select_train_cameras(scene: Scene, args):
     """
@@ -311,7 +312,7 @@ def training(dataset, opt, pipe, testing_iterations, saving_iterations, checkpoi
         # Loss
         if opt.include_feature:
             # gt_language_feature [512 H W]
-            gt_language_feature, language_feature_mask = viewpoint_cam.get_language_feature(language_feature_dir=dataset.lf_path, feature_level=dataset.feature_level)
+            gt_language_feature, language_feature_mask = viewpoint_cam.get_language_feature(language_feature_dir=dataset.lf_path, feature_level=dataset.feature_level)          
             # In this paper, we select layer_num = 1
             layer_num, _, _ = gaussians.get_language_feature_codebooks.shape
             layer_idx = min(int(iteration / 10000 * layer_num), layer_num - 1)
