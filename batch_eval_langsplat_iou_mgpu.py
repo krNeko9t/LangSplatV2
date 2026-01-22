@@ -34,17 +34,17 @@ SCENE_LIST = [
 # 5) 多 GPU 并发设置
 NUM_GPUS = 8
 GPU_IDS = list(range(NUM_GPUS))  # 或者手动指定，如 [4,5,6,7]
-GPU_IDS = [1,3]
+GPU_IDS = [0]
 
 # 6) 评估超参（等价于 eval_langsplat_iou.py 参数）
 CKPT_PREFIX_SUFFIX = "_0"  # 默认 ckpt_prefix = f"{scene_id}{CKPT_PREFIX_SUFFIX}"
-CHECKPOINT = 30000
+CHECKPOINT = 10000
 TOPK = 4
 THRESHOLD = 0.4
 MINMAX_NORM = False
 SAVE_VISUALS = False
 MAX_IMAGES = -1  # -1 表示全部
-OUTPUT_DIR = Path("./2d_iou_langsplat_outputs")
+OUTPUT_DIR = Path("./2d_iou_dl3dv_10k")
 
 # 7) 失败重试
 MAX_RETRY = 3
