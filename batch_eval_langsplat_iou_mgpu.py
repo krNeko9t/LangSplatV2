@@ -55,7 +55,7 @@ GPU_IDS = [0]
 CKPT_PREFIX_SUFFIX = "_0"  # 默认 ckpt_prefix = f"{scene_id}{CKPT_PREFIX_SUFFIX}"
 CHECKPOINT = 10000
 TOPK = 4
-THRESHOLD = 0.5
+THRESHOLD = 0.58
 MINMAX_NORM = False
 SAVE_VISUALS = False
 MAX_IMAGES = -1  # -1 表示全部
