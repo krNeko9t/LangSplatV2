@@ -16,9 +16,20 @@ from utils.general_utils import inverse_sigmoid, get_expon_lr_func, build_rotati
 from torch import nn
 import os
 from utils.system_utils import mkdir_p
-from plyfile import PlyData, PlyElement
+# `plyfile` 在某些运行环境中可能缺失（例如仅做推理/评估时）。
+# 若缺失则仍可通过 checkpoint `restore()` 使用模型，但无法 load/save ply。
+try:
+    from plyfile import PlyData, PlyElement  # type: ignore
+except Exception:  # pragma: no cover
+    PlyData = None
+    PlyElement = None
 from utils.sh_utils import RGB2SH
-from simple_knn._C import distCUDA2
+# `simple_knn` 是训练/初始化点云时用的CUDA扩展（用于快速近邻距离）。
+# 评估/推理阶段如果仅从 checkpoint restore，一般不需要它。
+try:
+    from simple_knn._C import distCUDA2  # type: ignore
+except Exception:  # pragma: no cover
+    distCUDA2 = None
 from utils.graphics_utils import BasicPointCloud
 from utils.general_utils import strip_symmetric, build_scaling_rotation
 from utils.vq_utils import softmax_to_topk_soft_code
@@ -192,6 +203,11 @@ class GaussianModel:
 
         print("Number of points at initialisation : ", fused_point_cloud.shape[0])
 
+        if distCUDA2 is None:
+            raise ModuleNotFoundError(
+                "缺少依赖 simple_knn（CUDA扩展），无法从点云初始化Gaussian（create_from_pcd）。"
+                "如果你在做推理/评估，请确保直接从 checkpoint `restore()`，避免触发 Scene 的 create_from_pcd。"
+            )
         dist2 = torch.clamp_min(distCUDA2(torch.from_numpy(np.asarray(pcd.points)).float().cuda()), 0.0000001)
         scales = torch.log(torch.sqrt(dist2))[...,None].repeat(1, 3)
         rots = torch.zeros((fused_point_cloud.shape[0], 4), device="cuda")
@@ -274,6 +290,10 @@ class GaussianModel:
         return l
 
     def save_ply(self, path):
+        if PlyElement is None or PlyData is None:
+            raise ModuleNotFoundError(
+                "缺少依赖 plyfile，无法执行 save_ply。请安装 plyfile 或避免调用该函数。"
+            )
         mkdir_p(os.path.dirname(path))
 
         xyz = self._xyz.detach().cpu().numpy()
@@ -298,6 +318,10 @@ class GaussianModel:
         self._opacity = optimizable_tensors["opacity"]
 
     def load_ply(self, path, scale_mode: str = "log", quat_order: str = "wxyz"):
+        if PlyData is None:
+            raise ModuleNotFoundError(
+                "缺少依赖 plyfile，无法执行 load_ply。请安装 plyfile 或改用 checkpoint restore()。"
+            )
         plydata = PlyData.read(path)
 
         xyz = np.stack((np.asarray(plydata.elements[0]["x"]),

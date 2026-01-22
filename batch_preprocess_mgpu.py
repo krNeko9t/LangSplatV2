@@ -12,6 +12,7 @@ DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannet_fus
 
 SCENE_LIST = [
     "027cd6ea0f", 
+    "027cd6ea0f", 
     "09d6e808b4",
     "0a7cc12c0e", 
     "0b031f3119",

@@ -3,7 +3,10 @@ import glob
 import numpy as np
 import torch
 import torch.nn as nn
-from sklearn.cluster import MiniBatchKMeans
+try:
+    from sklearn.cluster import MiniBatchKMeans  # type: ignore
+except Exception:  # pragma: no cover
+    MiniBatchKMeans = None
 
 
 def softmax_to_topk_soft_code(logits, k):
@@ -54,6 +57,11 @@ class ResidualVectorQuantizationWithClustering(nn.Module):
         """
         Perform clustering on residuals to initialize quantizers for each level.
         """
+        if MiniBatchKMeans is None:
+            raise ModuleNotFoundError(
+                "缺少依赖 scikit-learn（sklearn），无法执行 RVQ 聚类初始化（fit_quantizers）。"
+                "推理/评估阶段一般不需要此功能。"
+            )
         residuals = features.cpu().detach().numpy()  # Start with original features on CPU for clustering
 
         for level in range(self.num_levels):
