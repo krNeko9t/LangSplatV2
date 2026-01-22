@@ -16,7 +16,8 @@ DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannet_fus
 GT_JSON_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannetpp_2d_gt")
 
 # 3) output_pgsr 根目录（对应 eval_langsplat_iou.py 的 --ckpt_root）
-CKPT_ROOT = Path("./output_pgsr")
+# CKPT_ROOT = Path("./output_pgsr")
+CKPT_ROOT = Path("./output_dl3dv")
 
 # 4) 待评估场景列表（scene_id）
 SCENE_LIST = [
@@ -31,6 +32,20 @@ SCENE_LIST = [
     "20871b98f3"
 ]
 
+DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/dl3dv_merge")
+
+SCENE_LIST = [
+    "0bfab69b5b2b692d066b4435f2f6406357772aa53a3e17c3e0b8598083848a7a",
+    "2d52e65f703cf307013273ffeea79b76db153d665294becb16f00477aac05a88",
+    "5b1e56386e263f2324365d2c623d6b746280aa4f5a6257bb0ba66e5dff135c8a",     
+    "7ae35f524e63aa86d1985f1c59dfd7a29cbd6069770ee26506ac26705917d9ea",
+    "7ed574ca0081fa9a8c879a4b360ec7b274b3a9d248c1a6e66bd1e1d1c47bea4b",
+    "7f5f6eac88ce535147bb9a7740635901929af1b08fbf0dd1adf28bf8aeee380a",
+    "b3d3847b167ee770b105de4388108a1b8f3bfaa430d4d6ff0ba910d271d8a487",
+    "c07ac2cdc0dddc8fe07c42258725ca0a5b486dcaccaef4fcbe8f5311cdee46fc",
+    "cd6c19a00fe93297c128769f81f7778f8c2b7a6ca7d1ca780b3f83803cdc2082",
+]
+
 # 5) 多 GPU 并发设置
 NUM_GPUS = 8
 GPU_IDS = list(range(NUM_GPUS))  # 或者手动指定，如 [4,5,6,7]
@@ -40,7 +55,7 @@ GPU_IDS = [0]
 CKPT_PREFIX_SUFFIX = "_0"  # 默认 ckpt_prefix = f"{scene_id}{CKPT_PREFIX_SUFFIX}"
 CHECKPOINT = 10000
 TOPK = 4
-THRESHOLD = 0.4
+THRESHOLD = 0.5
 MINMAX_NORM = False
 SAVE_VISUALS = False
 MAX_IMAGES = -1  # -1 表示全部
