@@ -230,7 +230,11 @@ def fetchPly(path):
         vertices = plydata['vertex']
         positions = np.vstack([vertices['x'], vertices['y'], vertices['z']]).T
         colors = np.vstack([vertices['red'], vertices['green'], vertices['blue']]).T / 255.0
-        normals = np.vstack([vertices['nx'], vertices['ny'], vertices['nz']]).T
+        if "nx" in vertices:
+            normals = np.vstack([vertices['nx'], vertices['ny'], vertices['nz']]).T
+        else:
+            normals = np.zeros((positions.shape[0], 3))
+        # normals = np.vstack([vertices['nx'], vertices['ny'], vertices['nz']]).T
         return BasicPointCloud(points=positions, colors=colors, normals=normals)
 
     # fallback
@@ -501,7 +505,11 @@ def readDL3DVSceneInfo(path: str, images: str, eval: bool, llffhold: int = 8):
         if os.path.exists(alt):
             ply_path = alt
         else:
-            raise FileNotFoundError(f"DL3DV point cloud not found: {ply_path} (or {alt})")
+            alt = os.path.join(path, "input.ply")
+            if os.path.exists(alt):
+                ply_path = alt
+            else:
+                raise FileNotFoundError(f"DL3DV point cloud not found: {ply_path} (or {alt})")
 
     pcd = fetchPly(ply_path)
 

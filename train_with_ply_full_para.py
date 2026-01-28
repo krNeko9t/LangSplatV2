@@ -43,6 +43,16 @@ SCENE_LIST = [
     "7ae35f524e63aa86d1985f1c59dfd7a29cbd6069770ee26506ac26705917d9ea",
 ]
 
+DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liaoyuanjun/scannet_datas/scannet_pgsr_eval")
+
+SCENE_LIST = [
+    "scene0124_00",
+    "scene0181_02",
+    "scene0204_02",
+    "scene0347_02",
+    "scene0520_00",
+]
+
 # 训练参数
 INDEX = 0
 TOPK = 4
@@ -50,9 +60,9 @@ ITERATIONS = 10000
 LEVELS = [1, 2, 3]  # 所有需要跑的 level
 
 # 显卡设置
-NUM_GPUS = 8
+NUM_GPUS = 4
 GPU_IDS = list(range(NUM_GPUS))
-GPU_IDS = [1,2,3]
+# GPU_IDS = [0,1]
 
 # ================================================
 
@@ -80,6 +90,7 @@ def run_single_task(task_args):
     # output_model_dir = Path(f"output_pgsr/{scene_name}_{INDEX}_L{level}") 
     output_root = Path("output_pgsr_optimized")
     output_root = Path("output_dl3dv")
+    output_root = Path("output_scannet")
     output_model_dir = output_root / f"{scene_name}_{INDEX}"
 
     # 设置环境变量

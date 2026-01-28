@@ -32,6 +32,8 @@ SCENE_LIST = [
     "20871b98f3"
 ]
 
+GT_JSON_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/dl3dv_10_mask/mask_index_outputs_dl3dv")
+
 DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/dl3dv_merge")
 
 SCENE_LIST = [

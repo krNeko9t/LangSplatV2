@@ -4,7 +4,9 @@
 
 输入：
 - GT JSON：类似 `0a7cc12c0e.json`（外层 list，每个元素含 {"scene":..., "items":[{image,label,mask_rle}, ...]}）
-- 图像/相机：使用 `--source_path` 指向的 COLMAP 场景（需含 sparse/0 与 images/）
+- 图像/相机：使用 `--source_path` 指向的场景数据
+  - COLMAP：需含 sparse(/0) 与 images/
+  - DL3DV：需含 dense/cam/*.npz 与 images/（通常 images 软链接到 dense/rgb）
 - 权重：`output_pgsr/<prefix>_{1,2,3}/chkpnt{iter}.pth` 三个 level
 
 输出：
@@ -336,16 +338,26 @@ def main():
         image_names = image_names[: args.max_images]
     logging.info(f"加载GT: {len(gt_masks)} 张图（本次评估 {len(image_names)} 张）")
 
-    # 相机来自 source_path 的 COLMAP（避免依赖 simple_knn / create_from_pcd）
+    # 相机来自 source_path（COLMAP 或 DL3DV）
     dataset = model.extract(args)
     pipeline_params = pipeline.extract(args)
     dataset.model_path = str(ckpt_dirs[0])  # 仅用于读取 cfg_args（get_combined_args）
 
-    if not os.path.exists(os.path.join(dataset.source_path, "sparse")):
-        logging.error(f"source_path 下找不到 sparse/: {dataset.source_path}")
+    # 与训练时 Scene 的逻辑保持一致：优先 Colmap，其次 DL3DV
+    source_path = dataset.source_path
+    if os.path.exists(os.path.join(source_path, "sparse")):
+        scene_info = sceneLoadTypeCallbacks["Colmap"](source_path, dataset.images, dataset.eval)
+        scene_type = "Colmap"
+    elif os.path.exists(os.path.join(source_path, "dense", "cam")):
+        scene_info = sceneLoadTypeCallbacks["DL3DV"](source_path, dataset.images, dataset.eval)
+        scene_type = "DL3DV"
+    else:
+        logging.error(
+            f"无法识别 source_path 场景格式（未找到 sparse/ 或 dense/cam）：{source_path}"
+        )
         return
 
-    scene_info = sceneLoadTypeCallbacks["Colmap"](dataset.source_path, dataset.images, dataset.eval)
+    logging.info(f"场景类型: {scene_type}")
     views = cameraList_from_camInfos(scene_info.train_cameras, 1.0, dataset)
     view_lookup = build_view_lookup(views)
     logging.info(f"相机加载完成，训练视角数: {len(view_lookup)}")

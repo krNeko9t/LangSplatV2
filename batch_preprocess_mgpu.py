@@ -38,11 +38,21 @@ SCENE_LIST = [
     "cd6c19a00fe93297c128769f81f7778f8c2b7a6ca7d1ca780b3f83803cdc2082",
 ]
 
+DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liaoyuanjun/scannet_datas/scannet_pgsr_eval")
+
+SCENE_LIST = [
+    "scene0124_00",
+    "scene0181_02",
+    "scene0204_02",
+    "scene0347_02",
+    "scene0520_00",
+]
+
 # 设置可用的 GPU 数量 (这里设为 8)
-NUM_GPUS = 8
+NUM_GPUS = 4
 # 如果你想指定具体的卡号，比如只用后4张，可以改成: [4, 5, 6, 7]
 GPU_IDS = list(range(NUM_GPUS)) 
-GPU_IDS = [1,2,3]
+# GPU_IDS = [1,2,3]
 
 # 失败重试配置
 # - MAX_RETRY: 单个 scene 最多尝试次数（包含第一次）
