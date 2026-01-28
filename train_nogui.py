@@ -34,7 +34,8 @@ import matplotlib.pyplot as plt
 # 每个元素的绝对值表示使用的轴（1=x,2=y,3=z），符号表示是否翻转
 START_PLY_TRANSFORM = [2, 1, -3]
 START_PLY_TRANSFORM = [2,1,-3]
-# START_PLY_TRANSFORM = [1,2,3]
+# START_PLY_TRANSFORM = [1,-2,-3]
+START_PLY_TRANSFORM = [1,2 ,3]
 
 def select_train_cameras(scene: Scene, args):
     """
@@ -452,9 +453,9 @@ if __name__ == "__main__":
     parser.add_argument('--debug_from', type=int, default=-1)
     parser.add_argument('--detect_anomaly', action='store_true', default=False)
     parser.add_argument("--test_iterations", nargs="+", type=int, default=[2000, 4000, 6000, 8000, 10_000, 30_000])
-    parser.add_argument("--save_iterations", nargs="+", type=int, default=[100, 6000, 10_000, 30_000])
+    parser.add_argument("--save_iterations", nargs="+", type=int, default=[100, 2000, 6000, 10_000, 30_000])
     parser.add_argument("--quiet", action="store_true")
-    parser.add_argument("--checkpoint_iterations", nargs="+", type=int, default=[100, 6000, 10_000, 30_000])
+    parser.add_argument("--checkpoint_iterations", nargs="+", type=int, default=[100, 2000, 6000, 10_000, 30_000])
     parser.add_argument("--start_checkpoint", type=str, default = None)
     parser.add_argument("--start_ply", type=str, default = None)
     parser.add_argument(

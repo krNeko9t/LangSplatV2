@@ -314,11 +314,45 @@ def readCamerasFromTransforms(path, transformsfile, white_background, extension=
 
     with open(os.path.join(path, transformsfile)) as json_file:
         contents = json.load(json_file)
-        fovx = contents["camera_angle_x"]
+        # Support multiple transforms.json schemas:
+        # - NeRF/Blender: has "camera_angle_x" (radians) and file_path usually without extension
+        # - Nerfstudio: has "fl_x/fl_y/cx/cy/w/h" and file_path typically includes extension
+        fovx = None
+        fovy = None
+        if "camera_angle_x" in contents:
+            fovx = float(contents["camera_angle_x"])
+        elif "fl_x" in contents:
+            # Nerfstudio schema: use focal lengths to compute FoV
+            fl_x = float(contents["fl_x"])
+            fl_y = float(contents.get("fl_y", contents["fl_x"]))
+            w = int(contents.get("w", 0))
+            h = int(contents.get("h", 0))
+            if w <= 0 or h <= 0:
+                raise ValueError(f"Invalid nerfstudio transforms: missing/invalid w/h in {transformsfile}")
+            fovx = focal2fov(fl_x, w)
+            fovy = focal2fov(fl_y, h)
+        else:
+            raise ValueError(
+                f"Unsupported transforms schema in {transformsfile}: expected 'camera_angle_x' or 'fl_x'."
+            )
 
         frames = contents["frames"]
         for idx, frame in enumerate(frames):
-            cam_name = os.path.join(path, frame["file_path"] + extension)
+            rel = frame["file_path"]
+            # If file_path already contains an image extension, do not append `extension`.
+            # This makes it compatible with nerfstudio exports that store "xxx.JPG".
+            lower = rel.lower()
+            rel_file = rel if lower.endswith((".png", ".jpg", ".jpeg", ".webp")) else (rel + extension)
+
+            # Common layouts:
+            # - NeRF/Blender: images live next to transforms (path/<file_path>.<ext>)
+            # - This repo: images usually under path/images/
+            cand1 = os.path.join(path, rel_file)
+            cand2 = os.path.join(path, "images", rel_file)
+            if os.path.exists(cand1):
+                cam_name = cand1
+            else:
+                cam_name = cand2
             # cam_name_F = os.path.join(path, frame["file_path"] + "") # TODO: extension?
             
             # NeRF 'transform_matrix' is a camera-to-world transform
@@ -331,7 +365,7 @@ def readCamerasFromTransforms(path, transformsfile, white_background, extension=
             R = np.transpose(w2c[:3,:3])  # R is stored transposed due to 'glm' in CUDA code
             T = w2c[:3, 3]
 
-            image_path = os.path.join(path, cam_name)
+            image_path = cam_name
             image_name = Path(cam_name).stem
             image = Image.open(image_path)
 
@@ -339,17 +373,31 @@ def readCamerasFromTransforms(path, transformsfile, white_background, extension=
             # language_feature_name = Path(cam_name_F).stem
             # language_feature = Image.open(language_feature_path) # TODO: data read
 
-            im_data = np.array(image.convert("RGBA"))
+            # Robust RGB conversion:
+            # - For typical JPEGs (no alpha), just convert to RGB.
+            # - For PNGs with alpha/transparency, alpha-blend against chosen background.
+            if (image.mode in ("RGBA", "LA")) or ("transparency" in image.info):
+                rgba = np.asarray(image.convert("RGBA"), dtype=np.float32) / 255.0  # [H,W,4] in 0..1
+                rgb = rgba[..., :3]
+                a = rgba[..., 3:4]
+                bg = (np.array([1.0, 1.0, 1.0], dtype=np.float32)
+                      if white_background else
+                      np.array([0.0, 0.0, 0.0], dtype=np.float32))
+                out = rgb * a + bg[None, None, :] * (1.0 - a)
+                out_u8 = np.clip(out * 255.0 + 0.5, 0.0, 255.0).astype(np.uint8)
+                image = Image.fromarray(out_u8, mode="RGB")
+            else:
+                image = image.convert("RGB")
 
-            bg = np.array([1,1,1]) if white_background else np.array([0, 0, 0])
-
-            norm_data = im_data / 255.0
-            arr = norm_data[:,:,:3] * norm_data[:, :, 3:4] + bg * (1 - norm_data[:, :, 3:4])
-            image = Image.fromarray(np.array(arr*255.0, dtype=np.byte), "RGB")
-
-            fovy = focal2fov(fov2focal(fovx, image.size[0]), image.size[1])
-            FovY = fovy 
-            FovX = fovx
+            # If only fovx is given (NeRF/Blender schema), derive fovy from aspect.
+            if fovy is None:
+                fovy_derived = focal2fov(fov2focal(fovx, image.size[0]), image.size[1])
+                FovY = fovy_derived
+                FovX = fovx
+            else:
+                # Nerfstudio schema provides both.
+                FovY = fovy
+                FovX = fovx
 
             cam_infos.append(CameraInfo(uid=idx, R=R, T=T, FovY=FovY, FovX=FovX, image=image,  
                               image_path=image_path, 

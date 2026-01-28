@@ -11,7 +11,6 @@ ScanNet++数据集转换脚本
 """
 
 import os
-import sklearn
 import sys
 import shutil
 import argparse
@@ -529,6 +528,51 @@ def step2_convert_to_colmap(scannetpp_path: str, output_path: str, scene_name: s
     return True
 
 
+def step2_convert_to_nerfstudio_transforms(scannetpp_path: str, output_path: str, scene_name: str):
+    """
+    Step 2 (Nerfstudio mode): 使用 ScanNet++ 提供的 Nerfstudio undistorted transforms 作为相机来源。
+
+    - 不生成 sparse/0（避免 Scene 自动优先走 Colmap 分支）
+    - 生成：
+        <out>/<scene>/transforms_train.json
+        <out>/<scene>/transforms_test.json   （同 train，保证 reader 不报错）
+      并尽量提供：
+        <out>/<scene>/points3d.ply           （从源 sparse/0/points3D.ply 复制；若无则跳过）
+    """
+    print(f"\n{'='*60}")
+    print(f"Step 2: 采用 Nerfstudio transforms_undistorted.json")
+    print(f"{'='*60}")
+
+    scene_out = os.path.join(output_path, scene_name)
+    os.makedirs(scene_out, exist_ok=True)
+
+    src_json = os.path.join(scannetpp_path, scene_name, "dslr", "nerfstudio", "transforms_undistorted.json")
+    if not os.path.exists(src_json):
+        raise FileNotFoundError(f"未找到 transforms_undistorted.json: {src_json}")
+
+    dst_train = os.path.join(scene_out, "transforms_train.json")
+    dst_test = os.path.join(scene_out, "transforms_test.json")
+
+    shutil.copy2(src_json, dst_train)
+    shutil.copy2(src_json, dst_test)
+    print(f"  ✓ 写入 {dst_train}")
+    print(f"  ✓ 写入 {dst_test}")
+
+    # Optional: provide a point cloud so Scene doesn't generate random points.
+    # Copy from existing sparse/0 if present (this does NOT affect loader selection as long as we don't create sparse/ in output).
+    src_ply = os.path.join(scannetpp_path, scene_name, "sparse", "0", "points3D.ply")
+    dst_ply = os.path.join(scene_out, "points3d.ply")
+    if os.path.exists(src_ply) and (not os.path.exists(dst_ply)):
+        try:
+            shutil.copy2(src_ply, dst_ply)
+            print(f"  ✓ 复制 points3D.ply -> points3d.ply")
+        except Exception as e:
+            print(f"  警告: 复制 points3D.ply 失败: {repr(e)}")
+
+    print("✓ Step 2 完成: Nerfstudio transforms 已就绪（Scene 将走 transforms 分支）")
+    return True
+
+
 def step3_process_3dgs_scene(gs_scene_path: str, output_path: str, scene_name: str):
     """
     Step 3: 处理训练好的3DGS场景
@@ -641,15 +685,26 @@ def step4_validate_structure(output_path: str, scene_name: str):
         else:
             print(f"  ✓ images文件夹: {len(image_files)} 张图像")
     
-    # 检查COLMAP稀疏重建
-    sparse_path = os.path.join(scene_path, "sparse", "0")
-    required_colmap_files = ["cameras.bin", "images.bin", "points3D.bin"]
-    for file_name in required_colmap_files:
-        file_path = os.path.join(sparse_path, file_name)
-        if not os.path.exists(file_path):
-            errors.append(f"✗ COLMAP文件不存在: {file_path}")
+    # 检查相机来源：
+    # - 若存在 transforms_train.json，则认为使用 transforms 格式（不强制 sparse/0）
+    # - 否则按原逻辑要求 sparse/0 三件套
+    transforms_train = os.path.join(scene_path, "transforms_train.json")
+    transforms_test = os.path.join(scene_path, "transforms_test.json")
+    if os.path.exists(transforms_train):
+        if not os.path.exists(transforms_test):
+            errors.append(f"✗ transforms_test.json 不存在: {transforms_test}")
         else:
-            print(f"  ✓ {file_name}")
+            print(f"  ✓ transforms_train.json")
+            print(f"  ✓ transforms_test.json")
+    else:
+        sparse_path = os.path.join(scene_path, "sparse", "0")
+        required_colmap_files = ["cameras.bin", "images.bin", "points3D.bin"]
+        for file_name in required_colmap_files:
+            file_path = os.path.join(sparse_path, file_name)
+            if not os.path.exists(file_path):
+                errors.append(f"✗ COLMAP文件不存在: {file_path}")
+            else:
+                print(f"  ✓ {file_name}")
     
     # 检查3DGS输出
     output_scene_path = os.path.join(scene_path, "output", scene_name)
@@ -692,10 +747,17 @@ def main():
                         help="输出路径")
     parser.add_argument("--gs_scene_path", type=str, required=True,
                         help="训练好的3DGS场景路径")
+    parser.add_argument(
+        "--camera_source",
+        type=str,
+        default="colmap",
+        choices=["colmap", "nerfstudio_undistorted"],
+        help="Step2 相机来源：colmap=读取dslr/colmap并写sparse/0；nerfstudio_undistorted=使用dslr/nerfstudio/transforms_undistorted.json 并写 transforms_train/test.json（不生成 sparse/）。",
+    )
     parser.add_argument("--skip_step1", action="store_true",
                         help="跳过Step 1（复制图像）")
     parser.add_argument("--skip_step2", action="store_true",
-                        help="跳过Step 2（转换COLMAP）")
+                        help="跳过Step 2（生成相机/几何：COLMAP sparse 或 transforms.json）")
     parser.add_argument("--skip_step3", action="store_true",
                         help="跳过Step 3（处理3DGS场景）")
     parser.add_argument("--skip_step4", action="store_true",
@@ -727,12 +789,17 @@ def main():
             print(f"错误: Step 1 失败: {e}")
             return 1
     
-    # Step 2: 转换COLMAP格式
+    # Step 2: 相机/几何转换
     if not args.skip_step2:
         try:
-            success = step2_convert_to_colmap(
-                args.scannetpp_path, args.output_path, args.scene_name, image_files
-            )
+            if args.camera_source == "nerfstudio_undistorted":
+                success = step2_convert_to_nerfstudio_transforms(
+                    args.scannetpp_path, args.output_path, args.scene_name
+                )
+            else:
+                success = step2_convert_to_colmap(
+                    args.scannetpp_path, args.output_path, args.scene_name, image_files
+                )
             if not success:
                 print(f"警告: Step 2 可能未完全成功，请检查相机参数文件")
         except Exception as e:

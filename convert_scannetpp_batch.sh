@@ -3,7 +3,7 @@
 
 # 1. 设置基础路径 (保持不变)
 SCANNETPP_PATH="/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannet_pick"
-OUTPUT_PATH="/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannet_fuse"
+OUTPUT_PATH="/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannet_fuse_fin"
 
 # 2. 定义场景列表 (数组)
 SCENE_LIST=(
@@ -19,7 +19,9 @@ SCENE_LIST=(
 )
 
 SCENE_LIST=(
-    "924b364b9f"
+        "0a7cc12c0e"
+        "09d6e808b4"
+        "20871b98f3"
 )
 
 # 3. 循环处理每一个场景
@@ -36,7 +38,8 @@ for SCENE_NAME in "${SCENE_LIST[@]}"; do
         --scannetpp_path "$SCANNETPP_PATH" \
         --scene_name "$SCENE_NAME" \
         --output_path "$OUTPUT_PATH" \
-        --gs_scene_path "$GS_SCENE_PATH"
+        --gs_scene_path "$GS_SCENE_PATH" \
+        --camera_source nerfstudio_undistorted
         
     echo "场景 $SCENE_NAME 处理完成"
 done
