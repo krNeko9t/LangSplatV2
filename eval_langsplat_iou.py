@@ -32,8 +32,7 @@ import pycocotools.mask as mask_utils
 
 from argparse import ArgumentParser
 from arguments import ModelParams, PipelineParams, get_combined_args
-from scene.dataset_readers import sceneLoadTypeCallbacks
-from utils.camera_utils import cameraList_from_camInfos
+from scene import Scene
 from gaussian_renderer import render
 from gaussian_renderer import GaussianModel
 from eval.openclip_encoder import OpenCLIPNetwork
@@ -338,27 +337,14 @@ def main():
         image_names = image_names[: args.max_images]
     logging.info(f"加载GT: {len(gt_masks)} 张图（本次评估 {len(image_names)} 张）")
 
-    # 相机来自 source_path（COLMAP 或 DL3DV）
+    # 相机来自 source_path：与训练/可视化保持一致，复用 Scene 的 loader 逻辑
     dataset = model.extract(args)
     pipeline_params = pipeline.extract(args)
     dataset.model_path = str(ckpt_dirs[0])  # 仅用于读取 cfg_args（get_combined_args）
 
-    # 与训练时 Scene 的逻辑保持一致：优先 Colmap，其次 DL3DV
-    source_path = dataset.source_path
-    if os.path.exists(os.path.join(source_path, "sparse")):
-        scene_info = sceneLoadTypeCallbacks["Colmap"](source_path, dataset.images, dataset.eval)
-        scene_type = "Colmap"
-    elif os.path.exists(os.path.join(source_path, "dense", "cam")):
-        scene_info = sceneLoadTypeCallbacks["DL3DV"](source_path, dataset.images, dataset.eval)
-        scene_type = "DL3DV"
-    else:
-        logging.error(
-            f"无法识别 source_path 场景格式（未找到 sparse/ 或 dense/cam）：{source_path}"
-        )
-        return
-
-    logging.info(f"场景类型: {scene_type}")
-    views = cameraList_from_camInfos(scene_info.train_cameras, 1.0, dataset)
+    dummy_gaussians = GaussianModel(dataset.sh_degree)
+    scene = Scene(dataset, dummy_gaussians, shuffle=False)
+    views = scene.getTrainCameras()
     view_lookup = build_view_lookup(views)
     logging.info(f"相机加载完成，训练视角数: {len(view_lookup)}")
 

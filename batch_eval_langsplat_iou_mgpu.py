@@ -7,61 +7,81 @@ from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 # ================= 配置区域（按需修改）=================
-
+DATASET_NAME = "dl3dv"
 # 1) 场景数据根目录（每个 scene 下需包含 COLMAP: sparse/0 与 images/）
 #    对应 eval_langsplat_iou.py 的 -s/--source_path
-DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannet_fuse")
+if DATASET_NAME == "scannetpp":
+    DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannet_fuse_fin")
 
-# 2) GT JSON 根目录（每个场景一个 <scene_id>.json 文件）
-GT_JSON_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/scannetpp_2d_gt")
+    # 2) GT JSON 根目录（每个场景一个 <scene_id>.json 文件）
+    GT_JSON_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liaoyuanjun/datas/2dseg/scannetpp")
 
-# 3) output_pgsr 根目录（对应 eval_langsplat_iou.py 的 --ckpt_root）
-# CKPT_ROOT = Path("./output_pgsr")
-CKPT_ROOT = Path("./output_dl3dv")
+    # 3) output_pgsr 根目录（对应 eval_langsplat_iou.py 的 --ckpt_root）
+    # CKPT_ROOT = Path("./output_pgsr")
+    CKPT_ROOT = Path("./output_fin/scannetpp")
 
-# 4) 待评估场景列表（scene_id）
-SCENE_LIST = [
-    "027cd6ea0f", 
-    "09d6e808b4",
-    "0a7cc12c0e", 
-    "0b031f3119",
-    "0d8ead0038",
-    "116456116b",
-    "17a5e7d36c",
-    "1cefb55d50",
-    "20871b98f3"
-]
+    # 4) 待评估场景列表（scene_id）
+    SCENE_LIST = [
+        "027cd6ea0f", 
+        "09d6e808b4",
+        "0a7cc12c0e", 
+        "0b031f3119",
+        "0d8ead0038",
+        "116456116b",
+        "17a5e7d36c",
+        "1cefb55d50",
+        "20871b98f3"
+    ]
 
-GT_JSON_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/dl3dv_10_mask/mask_index_outputs_dl3dv")
+    SCENE_LIST = [
+        "0a7cc12c0e",
+        "09d6e808b4",
+        "20871b98f3",
+    ]
 
-DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/dl3dv_merge")
+if DATASET_NAME == "dl3dv":
+    GT_JSON_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liaoyuanjun/datas/2dseg/dl3dv")
 
-SCENE_LIST = [
-    "0bfab69b5b2b692d066b4435f2f6406357772aa53a3e17c3e0b8598083848a7a",
-    "2d52e65f703cf307013273ffeea79b76db153d665294becb16f00477aac05a88",
-    "5b1e56386e263f2324365d2c623d6b746280aa4f5a6257bb0ba66e5dff135c8a",     
-    "7ae35f524e63aa86d1985f1c59dfd7a29cbd6069770ee26506ac26705917d9ea",
-    "7ed574ca0081fa9a8c879a4b360ec7b274b3a9d248c1a6e66bd1e1d1c47bea4b",
-    "7f5f6eac88ce535147bb9a7740635901929af1b08fbf0dd1adf28bf8aeee380a",
-    "b3d3847b167ee770b105de4388108a1b8f3bfaa430d4d6ff0ba910d271d8a487",
-    "c07ac2cdc0dddc8fe07c42258725ca0a5b486dcaccaef4fcbe8f5311cdee46fc",
-    "cd6c19a00fe93297c128769f81f7778f8c2b7a6ca7d1ca780b3f83803cdc2082",
-]
+    DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liuyifei/dl3dv_merge")
+
+    CKPT_ROOT = Path("./output_dl3dv")
+
+    SCENE_LIST = [
+        "0bfab69b5b2b692d066b4435f2f6406357772aa53a3e17c3e0b8598083848a7a",
+        "2d52e65f703cf307013273ffeea79b76db153d665294becb16f00477aac05a88",
+        "5b1e56386e263f2324365d2c623d6b746280aa4f5a6257bb0ba66e5dff135c8a",     
+        "7ae35f524e63aa86d1985f1c59dfd7a29cbd6069770ee26506ac26705917d9ea",
+        "7ed574ca0081fa9a8c879a4b360ec7b274b3a9d248c1a6e66bd1e1d1c47bea4b",
+        "7f5f6eac88ce535147bb9a7740635901929af1b08fbf0dd1adf28bf8aeee380a",
+        "b3d3847b167ee770b105de4388108a1b8f3bfaa430d4d6ff0ba910d271d8a487",
+        "c07ac2cdc0dddc8fe07c42258725ca0a5b486dcaccaef4fcbe8f5311cdee46fc",
+        "cd6c19a00fe93297c128769f81f7778f8c2b7a6ca7d1ca780b3f83803cdc2082",
+    ]
+
+if DATASET_NAME == "scannet":
+    DATA_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liaoyuanjun/scannet_datas/scannet_pgsr_eval")
+    GT_JSON_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liaoyuanjun/datas/2dseg/scannet")
+    CKPT_ROOT = Path("./output_fin/scannet")
+    SCENE_LIST = [
+        "scene0181_02",
+        "scene0204_02",
+        "scene0347_02",
+    ]
 
 # 5) 多 GPU 并发设置
-NUM_GPUS = 8
+NUM_GPUS = 4
 GPU_IDS = list(range(NUM_GPUS))  # 或者手动指定，如 [4,5,6,7]
-GPU_IDS = [0]
+# GPU_IDS = [0]
 
 # 6) 评估超参（等价于 eval_langsplat_iou.py 参数）
 CKPT_PREFIX_SUFFIX = "_0"  # 默认 ckpt_prefix = f"{scene_id}{CKPT_PREFIX_SUFFIX}"
 CHECKPOINT = 10000
 TOPK = 4
-THRESHOLD = 0.58
+THRESHOLD = 0.5
 MINMAX_NORM = False
 SAVE_VISUALS = False
 MAX_IMAGES = -1  # -1 表示全部
-OUTPUT_DIR = Path("./2d_iou_dl3dv_10k")
+OUTPUT_DIR = Path(f"./2d_iou_fin/{DATASET_NAME}")
 
 # 7) 失败重试
 MAX_RETRY = 3
