@@ -16,9 +16,9 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 # - 每个 scene 一个 log 文件，失败自动重试
 #
 # ------------------------------------------------------
-OUTPUT_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liaoyuanjun/datas/2dseg/visualize_2")
+OUTPUT_ROOT = Path("/mnt/shared-storage-gpfs2/solution-gpfs02/liaoyuanjun/datas/2dseg/visualize_2/scannet_30k")
 DEFAULT_VIEW_IMAGE_NAMES = ["frame_00020", "frame_00256", "frame_00136"]
-DATASET_NAME = "scannetpp"
+DATASET_NAME = "scannet"
 # ======================================================
 if DATASET_NAME == "dl3dv":
     # dl3dv
@@ -115,7 +115,7 @@ if DATASET_NAME == "scannet":
 
 # 7) 运行超参（与 visualize_lerf.py 参数对应）
 INDEX = "0"
-CHECKPOINT = 10000
+CHECKPOINT = 30000
 TOPK = 4
 MASK_THRESH = 0.53
 INCLUDE_FEATURE = True
@@ -128,6 +128,7 @@ SAVE_OVERLAY = False
 #
 # 8) 多 GPU 并发
 GPU_IDS = [0,1,2,3]  # 例：[0,1,2,3]
+GPU_IDS = [0]
 #
 # 9) 失败重试
 MAX_RETRY = 3
